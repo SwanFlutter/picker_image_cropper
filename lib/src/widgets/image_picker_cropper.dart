@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:image_picker_master/image_picker_master.dart';
 
 import '../enums/crop_overlay_type.dart';
@@ -12,8 +12,10 @@ import '../themes/cropper_theme.dart';
 import 'modern_image_cropper.dart';
 
 /// Callback for when image picking/cropping is completed with both file path and Uint8List
-typedef OnImagePickerCompleted =
-    void Function(String? filePath, Uint8List? bytes);
+typedef OnImagePickerCompleted = void Function(
+  String? filePath,
+  Uint8List? bytes,
+);
 
 /// Callback for when image picking/cropping is completed with file path only
 typedef OnFilePickerCompleted = void Function(String filePath);
@@ -480,7 +482,11 @@ class _ImagePickerCropperState extends State<ImagePickerCropper> {
       ),
     );
 
-    if (Localizations.of<MaterialLocalizations>(context, MaterialLocalizations) == null) {
+    if (Localizations.of<MaterialLocalizations>(
+          context,
+          MaterialLocalizations,
+        ) ==
+        null) {
       scaffold = Localizations(
         locale: const Locale('en', 'US'),
         delegates: const [

@@ -1,5 +1,6 @@
 import 'dart:typed_data';
-import 'package:flutter/material.dart';
+
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:picker_image_cropper/picker_image_cropper.dart';
 
@@ -74,7 +75,10 @@ void main() {
       expect(fileResult.hasFilePath, isTrue);
       expect(fileResult.actualFilePath, '/path/to/image.jpg');
 
-      final bothResult = CropResult.both(bytes: bytesData, filePath: '/path/to/image.jpg');
+      final bothResult = CropResult.both(
+        bytes: bytesData,
+        filePath: '/path/to/image.jpg',
+      );
       expect(bothResult.hasBytes, isTrue);
       expect(bothResult.hasFile, isTrue);
       expect(bothResult.bytesSize, 4);
@@ -128,4 +132,3 @@ void main() {
     });
   });
 }
-

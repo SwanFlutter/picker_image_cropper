@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker_master/image_picker_master.dart';
@@ -340,7 +340,11 @@ class _ModernImageCropperState extends State<ModernImageCropper> {
       ),
     );
 
-    if (Localizations.of<MaterialLocalizations>(context, MaterialLocalizations) == null) {
+    if (Localizations.of<MaterialLocalizations>(
+          context,
+          MaterialLocalizations,
+        ) ==
+        null) {
       scaffold = Localizations(
         locale: const Locale('en', 'US'),
         delegates: const [

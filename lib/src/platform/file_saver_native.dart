@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:path/path.dart' as path;
 
 /// Native implementation — writes [bytes] to a temp file and returns its path.

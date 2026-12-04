@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'package:example/new.dart';
 import 'package:material_ui/material_ui.dart';
 
-
 import 'package:picker_image_cropper/picker_image_cropper.dart';
 
 void main() {
@@ -602,9 +601,8 @@ class _ExampleScreenState extends State<ExampleScreen> {
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: () {
-          Navigator.of(
-            context,
-          ).push(MaterialPageRoute(builder: (context) => NewScreen()));
+          Navigator.of(context)
+              .push(MaterialPageRoute(builder: (context) => NewScreen()));
         },
         tooltip: 'انتخاب تصویر از گالری',
         backgroundColor: colorScheme.primary,
@@ -625,9 +623,8 @@ class _ExampleScreenState extends State<ExampleScreen> {
             style: TextStyle(
               fontWeight: FontWeight.w500,
               fontSize: 14,
-              color: Theme.of(
-                context,
-              ).colorScheme.onSurface.withValues(alpha: 0.8),
+              color: Theme.of(context).colorScheme.onSurface
+                  .withValues(alpha: 0.8),
             ),
           ),
           const SizedBox(height: 8),

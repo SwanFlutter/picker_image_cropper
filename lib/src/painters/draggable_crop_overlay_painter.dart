@@ -1,5 +1,7 @@
 import 'dart:math';
-import 'package:flutter/material.dart';
+
+import 'package:material_ui/material_ui.dart';
+
 import '../enums/crop_overlay_type.dart';
 
 /// Custom painter for draggable crop overlay with handles
