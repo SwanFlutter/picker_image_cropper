@@ -16,6 +16,7 @@ import '../painters/draggable_crop_overlay_painter.dart';
 import '../platform/file_reader.dart';
 import '../platform/file_saver.dart';
 import '../themes/cropper_theme.dart';
+import '../utils/crop_geometry.dart';
 
 /// Modern image cropper widget with professional UI.
 class ModernImageCropper extends StatefulWidget {
@@ -95,6 +96,12 @@ class _ModernImageCropperState extends State<ModernImageCropper> {
   Uint8List? _imageBytes;
   bool _isCropping = false;
 
+  /// Intrinsic (pixel) size of [_imageBytes].
+  Size? _imagePixelSize;
+
+  /// Size of the black frame the image is painted into.
+  Size _cropAreaSize = Size.zero;
+
   Rect _cropBox = Rect.zero;
   bool _isDragging = false;
   bool _isResizing = false;
@@ -137,9 +144,6 @@ class _ModernImageCropperState extends State<ModernImageCropper> {
     _currentOverlayType = widget.overlayType;
     _showGrid = widget.showGrid;
     _loadImageBytes();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (widget.useDraggableCropper) _initializeCropBox();
-    });
   }
 
   @override
@@ -187,8 +191,59 @@ class _ModernImageCropperState extends State<ModernImageCropper> {
 
   void _precacheImage(Uint8List bytes) {
     try {
-      precacheImage(MemoryImage(bytes), context);
+      final provider = _imageProviderFor(bytes);
+      final ImageStream stream = provider.resolve(ImageConfiguration.empty);
+      late final ImageStreamListener listener;
+      listener = ImageStreamListener(
+        (ImageInfo info, bool _) {
+          if (!mounted) {
+            stream.removeListener(listener);
+            return;
+          }
+          final Size decoded = Size(
+            info.image.width.toDouble(),
+            info.image.height.toDouble(),
+          );
+          if (decoded.width > 0 && decoded.height > 0) {
+            setState(() {
+              _imagePixelSize = decoded;
+              _cropBox = _initialCropBox();
+            });
+          }
+          stream.removeListener(listener);
+        },
+        onError: (Object error, StackTrace? stackTrace) {
+          stream.removeListener(listener);
+        },
+      );
+      stream.addListener(listener);
     } catch (_) {}
+  }
+
+  /// The exact provider used by [build] so the decoded image is cached once.
+  ///
+  /// `ResizeImagePolicy.fit` is essential here: with `Image.memory`'s
+  /// `cacheWidth`/`cacheHeight` the engine decodes to *exactly* those
+  /// dimensions, which distorts images whose aspect ratio differs from the
+  /// viewport (the "stretched image" bug on Windows/desktop windows).
+  ImageProvider _imageProviderFor(Uint8List bytes) {
+    final dims = _cacheDimensions();
+    return ResizeImage(
+      MemoryImage(bytes),
+      width: dims.width,
+      height: dims.height,
+      policy: ResizeImagePolicy.fit,
+    );
+  }
+
+  ({int width, int height}) _cacheDimensions() {
+    final Size screen = MediaQuery.sizeOf(context);
+    final double dpr = MediaQuery.devicePixelRatioOf(context);
+    // Decode budget based on the screen, never the image's own ratio, so the
+    // provider key stays stable while the layout changes.
+    final int width = (screen.width * dpr * 0.8).clamp(64, 1600).round();
+    final int height = (screen.height * dpr * 0.8).clamp(64, 1600).round();
+    return (width: width, height: height);
   }
 
   /// Reads raw bytes from the image file passed to the widget.
@@ -245,37 +300,65 @@ class _ModernImageCropperState extends State<ModernImageCropper> {
 
   // ── Crop box initialisation ───────────────────────────────────────────────
 
-  void _initializeCropBox() {
-    final size = MediaQuery.of(context).size;
-    final cropAreaSize = Size(size.width - 32, size.height * 0.6);
+  /// Size of the black frame the image is painted into (logical pixels).
+  Size get _effectiveAreaSize => _cropAreaSize.isEmpty
+      ? Size(
+          math.max(1, MediaQuery.sizeOf(context).width - 32),
+          math.max(1, MediaQuery.sizeOf(context).height * 0.6),
+        )
+      : _cropAreaSize;
+
+  /// Size of the currently displayed image after rotation, or null while the
+  /// intrinsic pixel size is still unknown.
+  Size? get _rotatedImageSize {
+    final Size? pixels = _imagePixelSize;
+    if (pixels == null || pixels.isEmpty) return null;
+    return CropGeometry.swapped(pixels, _rotationTurns);
+  }
+
+  /// The displayed (letterboxed) image rectangle inside the crop area.
+  Rect get _displayedImageRect {
+    final Size area = _effectiveAreaSize;
+    final Size? image = _rotatedImageSize;
+    if (image == null) return Offset.zero & area;
+    return CropGeometry.containRect(image, area);
+  }
+
+  /// Centred crop box for the current aspect ratio, clamped to the image area.
+  Rect _initialCropBox() {
+    final Rect bounds = _displayedImageRect;
+    if (bounds.width <= 0 || bounds.height <= 0) return _cropBox;
+
+    final double ratio = _currentAspectRatio;
+    final double maxWidth = bounds.width * 0.9;
+    final double maxHeight = bounds.height * 0.9;
 
     double cropWidth, cropHeight;
-    if (_currentAspectRatio == 0) {
-      cropWidth = cropAreaSize.width * 0.7;
-      cropHeight = cropAreaSize.height * 0.7;
-    } else if (_currentAspectRatio >= 1) {
-      cropWidth = cropAreaSize.width * 0.7;
-      cropHeight = cropWidth / _currentAspectRatio;
-      if (cropHeight > cropAreaSize.height * 0.7) {
-        cropHeight = cropAreaSize.height * 0.7;
-        cropWidth = cropHeight * _currentAspectRatio;
-      }
+    if (ratio <= 0) {
+      cropWidth = maxWidth;
+      cropHeight = maxHeight;
+    } else if (maxWidth / ratio <= maxHeight) {
+      cropWidth = maxWidth;
+      cropHeight = maxWidth / ratio;
     } else {
-      cropHeight = cropAreaSize.height * 0.7;
-      cropWidth = cropHeight * _currentAspectRatio;
-      if (cropWidth > cropAreaSize.width * 0.7) {
-        cropWidth = cropAreaSize.width * 0.7;
-        cropHeight = cropWidth / _currentAspectRatio;
-      }
+      cropHeight = maxHeight;
+      cropWidth = maxHeight * ratio;
     }
 
-    setState(() {
-      _cropBox = Rect.fromCenter(
-        center: Offset(cropAreaSize.width / 2, cropAreaSize.height / 2),
-        width: cropWidth,
-        height: cropHeight,
-      );
-    });
+    return Rect.fromCenter(
+      center: bounds.center,
+      width: cropWidth,
+      height: cropHeight,
+    );
+  }
+
+  void _initializeCropBox() {
+    if (!mounted) {
+      _cropBox = _initialCropBox();
+      return;
+    }
+    final Rect box = _initialCropBox();
+    setState(() => _cropBox = box);
   }
 
   // ── Build ─────────────────────────────────────────────────────────────────
@@ -502,95 +585,124 @@ class _ModernImageCropperState extends State<ModernImageCropper> {
   }
 
   Widget _buildCropperArea() {
-    final size = MediaQuery.of(context).size;
-    final dpr = MediaQuery.of(context).devicePixelRatio;
-    final targetWidth = size.width - 32;
-    final targetHeight = size.height * 0.6;
-    final cacheWidth = (targetWidth * dpr * 0.5).clamp(1, 800).toInt();
-    final cacheHeight = (targetHeight * dpr * 0.5).clamp(1, 800).toInt();
-
     return Expanded(
-      child: Container(
+      child: Padding(
         padding: const EdgeInsets.all(16),
-        child: Stack(
-          children: [
-            RepaintBoundary(
-              key: _cropperKey,
-              child: Container(
-                width: double.infinity,
-                height: double.infinity,
-                color: Colors.black,
-                child: InteractiveViewer(
-                  transformationController: _transformationController,
-                  boundaryMargin: const EdgeInsets.all(20),
-                  maxScale: widget.maxScale,
-                  child: RotatedBox(
-                    quarterTurns: _rotationTurns,
-                    child: _imageBytes != null && _imageBytes!.isNotEmpty
-                        ? Image.memory(
-                            _imageBytes!,
-                            fit: BoxFit.contain,
-                            cacheWidth: cacheWidth,
-                            cacheHeight: cacheHeight,
-                            filterQuality: FilterQuality.low,
-                            errorBuilder: (_, _, _) => Center(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Icon(
-                                    Icons.error,
-                                    color: Colors.red,
-                                    size: 48,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    widget.labels.errorLoadingImageText,
-                                    style: const TextStyle(color: Colors.white),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          )
-                        : _imageBytes != null && _imageBytes!.isEmpty
-                        ? Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                const Icon(
-                                  Icons.error,
-                                  color: Colors.red,
-                                  size: 48,
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  widget.labels.failedToLoadImageText,
-                                  style: const TextStyle(color: Colors.white),
-                                ),
-                              ],
-                            ),
-                          )
-                        : Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                const CircularProgressIndicator(),
-                                const SizedBox(height: 16),
-                                Text(
-                                  widget.labels.loadingImageText,
-                                  style: const TextStyle(color: Colors.white),
-                                ),
-                              ],
-                            ),
-                          ),
-                  ),
+        child: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final Size area = constraints.biggest;
+            if (!area.isEmpty && area != _cropAreaSize) {
+              // Measure first, then re-layout once with the real crop area.
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted || area != constraints.biggest) return;
+                setState(() => _cropAreaSize = area);
+                _initializeCropBox();
+              });
+            }
+
+            return Stack(
+              children: [
+                RepaintBoundary(
+                  key: _cropperKey,
+                  child: _buildImageViewport(area),
                 ),
+                widget.useDraggableCropper
+                    ? _buildDraggableCropOverlay()
+                    : _buildStaticCropOverlay(),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  /// Black frame with the pannable / zoomable image.
+  ///
+  /// The image keeps its own aspect ratio: the decoded bitmap is contained in
+  /// the frame, then rotated as a whole, so a portrait photo inside a landscape
+  /// window is letterboxed instead of being stretched.
+  Widget _buildImageViewport(Size area) {
+    final bool hasBytes = _imageBytes != null && _imageBytes!.isNotEmpty;
+    final bool failed = _imageBytes != null && _imageBytes!.isEmpty;
+    final Size? imageSize = _rotatedImageSize;
+
+    Widget content;
+    if (hasBytes && imageSize != null) {
+      final Rect display = CropGeometry.containRect(imageSize, area);
+      content = SizedBox.expand(
+        child: Center(
+          child: SizedBox(
+            width: display.width,
+            height: display.height,
+            child: RotatedBox(
+              quarterTurns: _rotationTurns,
+              child: Image(
+                image: _imageProviderFor(_imageBytes!),
+                fit: BoxFit.contain,
+                filterQuality: FilterQuality.medium,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) =>
+                    _buildErrorState(widget.labels.errorLoadingImageText),
               ),
             ),
-            widget.useDraggableCropper
-                ? _buildDraggableCropOverlay()
-                : _buildStaticCropOverlay(),
+          ),
+        ),
+      );
+    } else if (hasBytes) {
+      // Pixel size unknown yet — let the widget size itself, still undistorted.
+      content = Center(
+        child: RotatedBox(
+          quarterTurns: _rotationTurns,
+          child: Image(
+            image: _imageProviderFor(_imageBytes!),
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.medium,
+            errorBuilder: (_, _, _) =>
+                _buildErrorState(widget.labels.errorLoadingImageText),
+          ),
+        ),
+      );
+    } else if (failed) {
+      content = _buildErrorState(widget.labels.failedToLoadImageText);
+    } else {
+      content = Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 16),
+            Text(
+              widget.labels.loadingImageText,
+              style: const TextStyle(color: Colors.white),
+            ),
           ],
         ),
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      height: double.infinity,
+      color: Colors.black,
+      child: InteractiveViewer(
+        transformationController: _transformationController,
+        boundaryMargin: const EdgeInsets.all(20),
+        maxScale: widget.maxScale,
+        child: content,
+      ),
+    );
+  }
+
+  Widget _buildErrorState(String message) {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Icons.error, color: Colors.red, size: 48),
+          const SizedBox(height: 8),
+          Text(message, style: const TextStyle(color: Colors.white)),
+        ],
       ),
     );
   }
@@ -599,6 +711,7 @@ class _ModernImageCropperState extends State<ModernImageCropper> {
     if (_currentOverlayType == CropOverlayType.none) {
       return const SizedBox.shrink();
     }
+    final Rect display = _displayedImageRect;
     return IgnorePointer(
       child: CustomPaint(
         painter: CropOverlayPainter(
@@ -608,6 +721,7 @@ class _ModernImageCropperState extends State<ModernImageCropper> {
           borderColor: _effectiveTheme.cropBorderColor,
           gridColor: _effectiveTheme.gridColor,
           showGrid: _showGrid,
+          contentRect: display.isEmpty ? null : display,
         ),
         child: Container(),
       ),
@@ -783,15 +897,16 @@ class _ModernImageCropperState extends State<ModernImageCropper> {
 
   void _moveCropBox(Offset delta) {
     final nb = _cropBox.translate(delta.dx, delta.dy);
-    final size = MediaQuery.of(context).size;
-    final mw = size.width - 32;
-    final mh = size.height * 0.6;
-    _cropBox = Rect.fromLTRB(
-      math.max(0, math.min(mw - nb.width, nb.left)),
-      math.max(0, math.min(mh - nb.height, nb.top)),
-      math.min(mw, math.max(nb.width, nb.right)),
-      math.min(mh, math.max(nb.height, nb.bottom)),
+    final Rect bounds = _displayedImageRect;
+    final double left = math.max(
+      bounds.left,
+      math.min(bounds.right - nb.width, nb.left),
     );
+    final double top = math.max(
+      bounds.top,
+      math.min(bounds.bottom - nb.height, nb.top),
+    );
+    _cropBox = Rect.fromLTWH(left, top, nb.width, nb.height);
   }
 
   void _resizeCropBox(Offset delta) {
@@ -863,12 +978,12 @@ class _ModernImageCropperState extends State<ModernImageCropper> {
       }
     }
 
-    final size = MediaQuery.of(context).size;
+    final Rect bounds = _displayedImageRect;
     _cropBox = Rect.fromLTRB(
-      math.max(0, l),
-      math.max(0, t),
-      math.min(size.width - 32, r),
-      math.min(size.height * 0.6, b),
+      math.max(bounds.left, l),
+      math.max(bounds.top, t),
+      math.min(bounds.right, r),
+      math.min(bounds.bottom, b),
     );
   }
 
@@ -877,7 +992,7 @@ class _ModernImageCropperState extends State<ModernImageCropper> {
   void _setAspectRatio(double ratio) {
     setState(() {
       _currentAspectRatio = ratio;
-      if (widget.useDraggableCropper) _initializeCropBox();
+      _cropBox = _initialCropBox();
     });
   }
 
@@ -887,15 +1002,19 @@ class _ModernImageCropperState extends State<ModernImageCropper> {
   }
 
   void _rotateImage() {
-    setState(() => _rotationTurns = (_rotationTurns + 1) % 4);
+    setState(() {
+      // The displayed image changes aspect after rotation, so re-fit the box.
+      _rotationTurns = (_rotationTurns + 1) % 4;
+      _cropBox = _initialCropBox();
+    });
     if (!kIsWeb) HapticFeedback.lightImpact();
   }
 
   void _resetTransformation() {
+    _transformationController.value = Matrix4.identity();
     setState(() {
-      _transformationController.value = Matrix4.identity();
       _rotationTurns = 0;
-      if (widget.useDraggableCropper) _initializeCropBox();
+      _cropBox = _initialCropBox();
     });
     if (!kIsWeb) HapticFeedback.lightImpact();
   }
@@ -929,22 +1048,41 @@ class _ModernImageCropperState extends State<ModernImageCropper> {
     }
   }
 
+  /// Crop box expressed as a normalised rectangle of the rotated image, so
+  /// pan / zoom / letterboxing in the preview are all honoured.
+  Rect? get _normalizedCropRect => CropGeometry.cropBoxToNormalizedSource(
+    cropBox: _cropBox,
+    displayRect: _displayedImageRect,
+    transform: _transformationController.value,
+  );
+
   Future<CropResult> _performCropWithResult() async {
+    final Size imageSize = _rotatedImageSize ?? Size.zero;
+    final Rect? normalized = _normalizedCropRect;
+
     // ── Native path ───────────────────────────────────────────────────────
     if (!kIsWeb) {
       final srcPath = _originalFilePath;
-      if (srcPath != null) {
+      if (srcPath != null && normalized != null && !imageSize.isEmpty) {
         try {
           if (!mounted) return const CropResult();
-          final size = MediaQuery.of(context).size;
+          // The plug-ins map container coordinates with BoxFit.contain math, so
+          // feed them the crop rect inside a container that has the same aspect
+          // ratio as the rotated image: offsets become 0 and the mapping is
+          // exact.
+          final Rect containerRect = CropGeometry.normalizedToContainerRect(
+            normalized: normalized,
+            rotatedImageSize: imageSize,
+            container: imageSize,
+          );
           final croppedPath = await ImagePickerMaster.instance.cropImageNative(
             path: srcPath,
-            cropX: _cropBox.left,
-            cropY: _cropBox.top,
-            cropW: _cropBox.width,
-            cropH: _cropBox.height,
-            containerW: size.width - 32,
-            containerH: size.height * 0.6,
+            cropX: containerRect.left,
+            cropY: containerRect.top,
+            cropW: containerRect.width,
+            cropH: containerRect.height,
+            containerW: imageSize.width,
+            containerH: imageSize.height,
             rotation: (_rotationTurns % 4) * 90,
             quality: 85,
             format: _effectiveFormat.nativeKey,
@@ -975,7 +1113,7 @@ class _ModernImageCropperState extends State<ModernImageCropper> {
     if (bytes == null || bytes.isEmpty) return const CropResult();
     if (!mounted) return const CropResult();
 
-    final size = MediaQuery.of(context).size;
+    final Rect? fallbackRect = normalized;
     final Uint8List cropped = await compute(
       _cropImageIsolate,
       <String, dynamic>{
@@ -984,13 +1122,14 @@ class _ModernImageCropperState extends State<ModernImageCropper> {
         'useDraggable': widget.useDraggableCropper,
         'aspectRatio': _currentAspectRatio,
         'isCircle': _currentOverlayType == CropOverlayType.circle,
-        'cropBox': <double>[
-          _cropBox.left,
-          _cropBox.top,
-          _cropBox.width,
-          _cropBox.height,
-        ],
-        'cropAreaSize': <double>[size.width - 32, size.height * 0.6],
+        'cropBox': fallbackRect == null
+            ? null
+            : <double>[
+                fallbackRect.left,
+                fallbackRect.top,
+                fallbackRect.width,
+                fallbackRect.height,
+              ],
       },
     );
 
@@ -1046,15 +1185,7 @@ Future<Uint8List> _cropImageIsolate(Map<String, dynamic> args) async {
   final bool useDraggable = args['useDraggable'] as bool;
   final double aspectRatio = (args['aspectRatio'] as num).toDouble();
   final bool isCircle = args['isCircle'] as bool;
-  final List<dynamic> box = args['cropBox'] as List<dynamic>;
-  final List<dynamic> area = args['cropAreaSize'] as List<dynamic>;
-
-  final double cropLeft = (box[0] as num).toDouble();
-  final double cropTop = (box[1] as num).toDouble();
-  final double cropWidth = (box[2] as num).toDouble();
-  final double cropHeight = (box[3] as num).toDouble();
-  final double containerW = (area[0] as num).toDouble();
-  final double containerH = (area[1] as num).toDouble();
+  final List<dynamic>? box = args['cropBox'] as List<dynamic>?;
 
   // Decode
   img.Image? decoded;
@@ -1090,27 +1221,14 @@ Future<Uint8List> _cropImageIsolate(Map<String, dynamic> args) async {
     original = img.copyRotate(original, angle: 90);
   }
 
-  // Crop rect
+  // Crop rect. `box` is a normalised rect of the rotated image, so the preview's
+  // pan / zoom / letterboxing are already baked in — a plain proportional map.
   double srcLeft, srcTop, srcWidth, srcHeight;
-  if (useDraggable) {
-    final double ia = original.width / original.height;
-    final double ca = containerW / containerH;
-    double dw, dh, ox = 0, oy = 0;
-    if (ia > ca) {
-      dw = containerW;
-      dh = dw / ia;
-      oy = (containerH - dh) / 2;
-    } else {
-      dh = containerH;
-      dw = dh * ia;
-      ox = (containerW - dw) / 2;
-    }
-    final double sx = original.width / dw;
-    final double sy = original.height / dh;
-    srcLeft = (cropLeft - ox) * sx;
-    srcTop = (cropTop - oy) * sy;
-    srcWidth = cropWidth * sx;
-    srcHeight = cropHeight * sy;
+  if (useDraggable && box != null) {
+    srcLeft = (box[0] as num).toDouble() * original.width;
+    srcTop = (box[1] as num).toDouble() * original.height;
+    srcWidth = (box[2] as num).toDouble() * original.width;
+    srcHeight = (box[3] as num).toDouble() * original.height;
   } else {
     double cw, ch;
     if (aspectRatio == 0) {

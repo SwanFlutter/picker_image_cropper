@@ -13,6 +13,8 @@ export 'src/painters/crop_overlay_painter.dart';
 export 'src/painters/draggable_crop_overlay_painter.dart';
 // Themes
 export 'src/themes/cropper_theme.dart';
+// Utilities
+export 'src/utils/crop_geometry.dart';
 // Widgets
 export 'src/widgets/image_picker_cropper.dart';
 export 'src/widgets/modern_image_cropper.dart';

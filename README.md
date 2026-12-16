@@ -36,7 +36,7 @@ Add this to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  picker_image_cropper: ^1.0.0
+  picker_image_cropper: ^1.1.0
 ```
 
 Then run:

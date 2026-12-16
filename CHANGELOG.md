@@ -1,3 +1,21 @@
+## 1.1.0
+
+### 🔧 Fixes — no more stretched / distorted crops (Windows, desktop, mobile)
+
+* **Stretched preview image fixed**: `Image.memory(cacheWidth:, cacheHeight:)` decodes with `ResizeImagePolicy.exact`, which forces the bitmap into fixed width/height and squashes images whose aspect ratio differs from the viewport. The preview now uses `ResizeImage(..., policy: ResizeImagePolicy.fit)` and an explicit `BoxFit.contain` box computed from the image's real pixel size — a 4:1 photo in a portrait window is letterboxed instead of stretched, and vice versa.
+* **Crop area now measured, not guessed**: the crop frame used to be sized from `MediaQuery.size.height * 0.6`, which drifts from the real layout (app bar, toolbar, safe areas). It is now measured with `LayoutBuilder`, so the crop box and overlay always sit on the actual image.
+* **Crop honours pan & zoom**: exported crops now map the crop box through the `InteractiveViewer` transform, so pinching/zooming before cropping crops what the user actually sees.
+* **Rotation-aware crop**: the image's displayed size is swapped for odd quarter turns before fitting, so rotated photos keep their true proportions.
+* **Native crop path corrected**: `cropImageNative` is now given a container that matches the rotated image's own aspect ratio, making the plug-in's `BoxFit.contain` mapping exact instead of offset-prone.
+* **Dart fallback**: the isolate crop path now receives a normalised rect of the rotated source image instead of screen coordinates.
+
+### ✅ Tests
+
+* Added `CropGeometry` unit tests covering aspect-ratio preservation, rotation swapping, pan/zoom mapping and out-of-bounds clamping.
+* Added `cropper_layout_test.dart`, rendering real images and asserting the preview keeps its aspect ratio in both portrait and landscape windows.
+
+---
+
 ## 1.0.0
 
 ### 🎉 Stable Release & SDK Updates

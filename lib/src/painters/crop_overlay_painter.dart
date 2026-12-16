@@ -15,6 +15,12 @@ class CropOverlayPainter extends CustomPainter {
   final double gridLineThickness;
   final double borderWidth;
 
+  /// Rectangle (in canvas coordinates) occupied by the displayed image.
+  ///
+  /// When null, the whole canvas is used. Passing the letterboxed image area
+  /// keeps the crop frame over the actual pixels instead of the black bars.
+  final Rect? contentRect;
+
   CropOverlayPainter({
     required this.overlayType,
     required this.aspectRatio,
@@ -24,7 +30,47 @@ class CropOverlayPainter extends CustomPainter {
     this.showGrid = true,
     this.gridLineThickness = 1.0,
     this.borderWidth = 2.0,
+    this.contentRect,
   });
+
+  /// Computes the crop rectangle for [aspectRatio], centred inside
+  /// [contentRect] (or the full [size] when [contentRect] is null).
+  static Rect calculateCropRect(
+    Size size,
+    double aspectRatio, {
+    Rect? contentRect,
+  }) {
+    final Rect bounds = contentRect ?? (Offset.zero & size);
+    double cropWidth, cropHeight;
+
+    if (aspectRatio == 0) {
+      // Free aspect ratio
+      cropWidth = bounds.width * 0.8;
+      cropHeight = bounds.height * 0.8;
+    } else if (aspectRatio >= 1) {
+      // Landscape or square
+      cropWidth = bounds.width * 0.8;
+      cropHeight = cropWidth / aspectRatio;
+      if (cropHeight > bounds.height * 0.8) {
+        cropHeight = bounds.height * 0.8;
+        cropWidth = cropHeight * aspectRatio;
+      }
+    } else {
+      // Portrait
+      cropHeight = bounds.height * 0.8;
+      cropWidth = cropHeight * aspectRatio;
+      if (cropWidth > bounds.width * 0.8) {
+        cropWidth = bounds.width * 0.8;
+        cropHeight = cropWidth / aspectRatio;
+      }
+    }
+
+    return Rect.fromCenter(
+      center: bounds.center,
+      width: cropWidth,
+      height: cropHeight,
+    );
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -83,37 +129,8 @@ class CropOverlayPainter extends CustomPainter {
     }
   }
 
-  Rect _calculateCropRect(Size size) {
-    double cropWidth, cropHeight;
-
-    if (aspectRatio == 0) {
-      // Free aspect ratio
-      cropWidth = size.width * 0.8;
-      cropHeight = size.height * 0.8;
-    } else if (aspectRatio >= 1) {
-      // Landscape or square
-      cropWidth = size.width * 0.8;
-      cropHeight = cropWidth / aspectRatio;
-      if (cropHeight > size.height * 0.8) {
-        cropHeight = size.height * 0.8;
-        cropWidth = cropHeight * aspectRatio;
-      }
-    } else {
-      // Portrait
-      cropHeight = size.height * 0.8;
-      cropWidth = cropHeight * aspectRatio;
-      if (cropWidth > size.width * 0.8) {
-        cropWidth = size.width * 0.8;
-        cropHeight = cropWidth / aspectRatio;
-      }
-    }
-
-    return Rect.fromCenter(
-      center: Offset(size.width / 2, size.height / 2),
-      width: cropWidth,
-      height: cropHeight,
-    );
-  }
+  Rect _calculateCropRect(Size size) =>
+      calculateCropRect(size, aspectRatio, contentRect: contentRect);
 
   void _drawGrid(Canvas canvas, Rect cropRect, Paint gridPaint) {
     // Vertical lines
