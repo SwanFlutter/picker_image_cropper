@@ -1,3 +1,14 @@
+## 1.2.0
+
+### 🧩 WASM compatibility
+
+* **WASM-ready**: bumped `image_picker_master` to `^1.1.0`. That release guards its web implementation with `if (dart.library.js_interop)` instead of `if (dart.library.html)`, so the package is no longer reported as importing `dart:html` and compiles under `dart2wasm`.
+* **Runtime fix on wasm**: with the old guard `dart.library.html` is `false` on `dart2wasm`, so the *stub* implementation was selected and `pickImage` / `capturePhoto` threw `UnsupportedError` on wasm builds. The real web implementation is now used on both `dart2js` and `dart2wasm`.
+* No public API changes — existing code keeps working.
+
+---
+
+
 ## 1.1.0
 
 ### 🔧 Fixes — no more stretched / distorted crops (Windows, desktop, mobile)

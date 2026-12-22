@@ -36,7 +36,7 @@ Add this to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  picker_image_cropper: ^1.1.0
+  picker_image_cropper: ^1.2.0
 ```
 
 Then run:
@@ -207,5 +207,5 @@ A Persian preset is included: `CropperLabels.persian`.
 ## Platform notes
 
 - **Web**: File output (`OutputType.file`) returns `null` for `filePath` since the browser has no writable file system. Use `OutputType.bytes` on web.
-- **WASM**: Fully compatible — no `dart:io` in the compilation path.
+- **WASM**: WASM-ready (requires `image_picker_master: ^1.1.0`). File output is unavailable on web/wasm — use `OutputType.bytes`.
 - **Windows / Linux / macOS**: Full support including file output to the system temp directory.

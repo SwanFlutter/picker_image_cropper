@@ -1,6 +1,6 @@
 name: picker_image_cropper
 description: A comprehensive Flutter package for image picking and cropping with modern UI, supporting multiple platforms including Android, iOS, Web, Windows, macOS, and Linux.
-version: 1.1.0
+version: 1.2.0
 homepage: https://github.com/SwanFlutter/picker_image_cropper
 repository: https://github.com/SwanFlutter/picker_image_cropper
 issue_tracker: https://github.com/SwanFlutter/picker_image_cropper/issues
@@ -25,7 +25,7 @@ dependencies:
   image: ^4.13.1
   equatable: ^3.0.0
   path: ^1.9.1
-  image_picker_master: ^1.0.0
+  image_picker_master: ^1.1.0
 
 dev_dependencies:
   flutter_test:
